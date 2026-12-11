@@ -1,0 +1,21 @@
+# Arduino build artifacts
+build/
+*.hex
+*.elf
+*.bin
+*.map
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+
+# EDA autosave / backup files
+*-backups/
+*.bak
+*.kicad_prl
+*.kicad_sch-bak
+fp-info-cache
