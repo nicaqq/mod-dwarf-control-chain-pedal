@@ -4,7 +4,32 @@
 ****************************************************************************************************
 */
 
+#include <string.h>
 #include "control_chain.h"
+
+#ifdef CC_OPTIONS_LIST_SUPPORTED
+// Consume the complete Control Chain string, but retain only 12 characters.
+// This saves 4 bytes per option entry on ATmega328P while preserving framing.
+static int option_label_deserialize(const uint8_t *data, option_label_t *label)
+{
+    uint8_t wire_size = data[0];
+    uint8_t safe_size = wire_size > 16 ? 16 : wire_size;
+    uint8_t copy_size = safe_size > OPTION_LABEL_TEXT_SIZE ? OPTION_LABEL_TEXT_SIZE : safe_size;
+
+    // Never cut a UTF-8 multi-byte sequence in half: back off to the character
+    // boundary so a truncated label still renders instead of showing mojibake.
+    if (copy_size < safe_size)
+    {
+        while (copy_size > 0 && ((uint8_t)data[1 + copy_size] & 0xC0) == 0x80)
+            copy_size--;
+    }
+
+    label->size = copy_size;
+    memcpy(label->text, data + 1, copy_size);
+    label->text[copy_size] = 0;
+    return safe_size + 1;
+}
+#endif
 #include "msg.h"
 #include "handshake.h"
 #include "device.h"
@@ -110,12 +135,12 @@ int cc_msg_parser(const cc_msg_t *msg, void *data_struct)
         assignment->actuator_id = *pdata++;
 
         // assignment label
-#ifdef CC_STRING_NOT_SUPPORTED
-        // skip label
+#if defined(CC_STRING_NOT_SUPPORTED) || defined(CC_ASSIGNMENT_STRINGS_NOT_STORED)
+        // Skip assignment label to save SRAM; the protocol bytes are still consumed.
         uint8_t str_size = *pdata++;
+        if (str_size > 16) str_size = 16;
         pdata += str_size;
 #else
-        // read label
         pdata += str16_deserialize(pdata, &assignment->label);
 #endif
 
@@ -138,12 +163,12 @@ int cc_msg_parser(const cc_msg_t *msg, void *data_struct)
         *psteps++ = *pdata++;
 
         // unit
-#ifdef CC_STRING_NOT_SUPPORTED
-        // skip unit
+#if defined(CC_STRING_NOT_SUPPORTED) || defined(CC_ASSIGNMENT_STRINGS_NOT_STORED)
+        // Skip unit string; actuator operation does not use it.
         str_size = *pdata++;
+        if (str_size > 16) str_size = 16;
         pdata += str_size;
 #else
-        // read unit
         pdata += str16_deserialize(pdata, &assignment->unit);
 #endif
 
@@ -151,25 +176,33 @@ int cc_msg_parser(const cc_msg_t *msg, void *data_struct)
         assignment->list_count = 0;
 
 #ifdef CC_OPTIONS_LIST_SUPPORTED
-        // list count
-        assignment->list_count = *pdata++;
+        // The Nano test build intentionally supports at most CC_MAX_OPTIONS_ITEMS.
+        uint8_t received_list_count = *pdata++;
+        assignment->list_count = received_list_count;
+        if (assignment->list_count > CC_MAX_OPTIONS_ITEMS)
+            assignment->list_count = CC_MAX_OPTIONS_ITEMS;
 
         uint8_t list_items_in_frame = CC_OPTIONS_LIST_FRAME_SIZE;
         if (list_items_in_frame > assignment->list_count)
             list_items_in_frame = assignment->list_count;
 
-        // list items
         assignment->list_items = options_list_create(list_items_in_frame);
+        if (!assignment->list_items && list_items_in_frame > 0) {
+            assignment->list_count = 0;
+            assignment->list_index = 0;
+            return -1;
+        }
 
-        for (int i = 0; i < assignment->list_count; i++)
+        for (uint8_t i = 0; i < list_items_in_frame; i++)
         {
             option_t *item = assignment->list_items[i];
-
-            pdata += str16_deserialize(pdata, &item->label);
+            if (!item) break;
+            pdata += option_label_deserialize(pdata, &item->label);
             pdata += bytes_to_float(pdata, &item->value);
         }
 
-        for (int i = 0; i < assignment->list_count; i++)
+        assignment->list_index = 0;
+        for (uint8_t i = 0; i < list_items_in_frame; i++)
         {
             if (assignment->value == assignment->list_items[i]->value)
             {
@@ -206,23 +239,26 @@ int cc_msg_parser(const cc_msg_t *msg, void *data_struct)
         uint8_t actuator_id = *pdata++;
 
         cc_assignment_t *assignment = cc_assignment_get(*assignment_id);
+        if (!assignment) return -1;
         uint8_t list_items_in_frame = CC_OPTIONS_LIST_FRAME_SIZE;
         if (assignment->list_count < list_items_in_frame)
             list_items_in_frame = assignment->list_count;
 
         uint8_t list_index = *pdata++;
 
-        //free old list
         options_list_destroy(assignment->list_items);
-
-        //create a new one
         assignment->list_items = options_list_create(list_items_in_frame);
+        if (!assignment->list_items && list_items_in_frame > 0) {
+            assignment->list_count = 0;
+            assignment->list_index = 0;
+            return -1;
+        }
 
-        for (int i = 0; i < list_items_in_frame; i++)
+        for (uint8_t i = 0; i < list_items_in_frame; i++)
         {
             option_t *item = assignment->list_items[i];
-
-            pdata += str16_deserialize(pdata, &item->label);
+            if (!item) break;
+            pdata += option_label_deserialize(pdata, &item->label);
             pdata += bytes_to_float(pdata, &item->value);
         }
 

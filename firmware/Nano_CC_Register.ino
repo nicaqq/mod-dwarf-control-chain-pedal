@@ -21,7 +21,8 @@
   OLED is intentionally not initialized or used to save flash/RAM.
 
   Actuator IDs are created in this order: A=0, B=1, C=2, D=3, T=4, EXP=5.
-  Each switch is a normal MOMENTARY actuator with TOGGLE/TRIGGER support.
+  Each switch is a MOMENTARY actuator with TOGGLE/TRIGGER support.
+  Snapshot final build: actuators A/B/C/D additionally advertise OPTIONS; T remains unchanged.
   EXP is a CONTINUOUS actuator.
 */
 
@@ -63,8 +64,9 @@ static float expValue = 0.0f;
 
 static bool switchAssigned[SWITCH_COUNT] = {false, false, false, false, false};
 static float switchHostValue[SWITCH_COUNT] = {0, 0, 0, 0, 0};
-static float switchHostMin[SWITCH_COUNT] = {0, 0, 0, 0, 0};
-static float switchHostMax[SWITCH_COUNT] = {1, 1, 1, 1, 1};
+// Only the midpoint of the host range is needed to drive the LED, so the
+// min/max pair is folded into one array to save SRAM.
+static float switchHostMid[SWITCH_COUNT] = {0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
 static bool switchHostValueValid[SWITCH_COUNT] = {false, false, false, false, false};
 static bool expAssigned = false;
 
@@ -83,8 +85,7 @@ static bool anyControlAssigned(void) {
 static void updateSwitchLed(uint8_t index) {
   bool on = false;
   if (index < SWITCH_COUNT && switchAssigned[index] && switchHostValueValid[index]) {
-    float midpoint = (switchHostMin[index] + switchHostMax[index]) * 0.5f;
-    on = switchHostValue[index] > midpoint;
+    on = switchHostValue[index] > switchHostMid[index];
   }
   if (index < SWITCH_COUNT) {
     digitalWrite(ledPins[index], on ? LOW : HIGH); // active-LOW LED
@@ -161,8 +162,7 @@ static void controlChainEvent(void *arg) {
     if (index >= 0) {
       switchAssigned[index] = true;
       switchHostValue[index] = assignment->value;
-      switchHostMin[index] = assignment->min;
-      switchHostMax[index] = assignment->max;
+      switchHostMid[index] = (assignment->min + assignment->max) * 0.5f;
       switchHostValueValid[index] = true;
       updateSwitchLed((uint8_t)index);
     } else if (assignment->actuator_id == EXP_ACTUATOR_ID) {
@@ -198,8 +198,7 @@ static void controlChainEvent(void *arg) {
     int index = switchIndexFromActuatorId(assignment->actuator_id);
     if (index >= 0 && switchAssigned[index]) {
       switchHostValue[index] = assignment->value;
-      switchHostMin[index] = assignment->min;
-      switchHostMax[index] = assignment->max;
+      switchHostMid[index] = (assignment->min + assignment->max) * 0.5f;
       switchHostValueValid[index] = true;
       updateSwitchLed((uint8_t)index);
     }
@@ -221,6 +220,8 @@ static void createDevice(void) {
     switchConfig.min = 0.0f;
     switchConfig.max = 1.0f;
     switchConfig.supported_modes = CC_MODE_TOGGLE | CC_MODE_TRIGGER;
+    // MOD Snapshot: A/B/C/D (IDs 0-3) support Options; T (ID 4) remains unchanged.
+    if (i < 4) switchConfig.supported_modes |= CC_MODE_OPTIONS;
     switchConfig.max_assignments = 1;
 
     cc_actuator_t *actuator = cc_actuator_new(&switchConfig);

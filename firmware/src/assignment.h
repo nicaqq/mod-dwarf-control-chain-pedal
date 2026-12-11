@@ -55,7 +55,9 @@ typedef struct cc_assignment_t {
 #ifndef CC_STRING_NOT_SUPPORTED
     uint8_t list_index;
     option_t **list_items;
+#ifndef CC_ASSIGNMENT_STRINGS_NOT_STORED
     str16_t label, unit;
+#endif
 #endif
 } cc_assignment_t;
 

@@ -17,7 +17,7 @@ Five footswitches (four wired, one spare) plus one external expression pedal inp
 
 > **Status — read before you build.**
 > - The **enclosure STL does not match the current PCB.** The footswitch spacing on the board was wrong in the first revision and was later corrected, but the 3D model was never updated. Expect to modify the STL (or the board) to get them to fit together.
-> - The **current firmware is of no practical use with the Dwarf's Snapshot feature.** It may be updated in the future.
+> - **Snapshots are supported as of firmware v0.2.0.** A/B/C/D now advertise Control Chain `OPTIONS`, so the host can assign them to Snapshot selection; older builds could not be assigned to Snapshots at all.
 > - The PCB itself has uneven footswitch spacing by design heritage — see [Known issues](#known-issues).
 
 <img src="docs/images/hero.jpg" alt="Assembled pedal" width="720">
@@ -52,8 +52,9 @@ Five footswitches, six status LEDs, RS-485 on an RJ45 jack, expression input on 
 
 | Feature | Detail |
 |---|---|
-| Control Chain device | Registered as `Nica Controller`, protocol v0.7 |
-| Footswitches | 5 × momentary, `TOGGLE` / `TRIGGER` modes, one assignment each |
+| Control Chain device | Registered as `Nica Controller`, protocol v0.7, firmware v0.2.0 |
+| Footswitches | 5 × momentary; A/B/C/D expose `TOGGLE` / `TRIGGER` **and `OPTIONS`**, T stays `TOGGLE` / `TRIGGER` |
+| Snapshots | A/B/C/D can be assigned to Snapshot selection through the `OPTIONS` list served by the host |
 | Expression input | 1 × continuous actuator, `REAL` / `INTEGER`, normalized 0.0–1.0 |
 | Expression calibration | Stored in on-chip EEPROM, survives power cycles, re-calibratable without reflashing |
 | LED feedback | One LED per footswitch, mirrors the assignment value sent by the host |
@@ -166,6 +167,15 @@ Once the Dwarf boots, `Nica Controller` appears in the MOD web interface as a de
 
 `T` is an ordinary footswitch with identical behaviour to `A`–`D`. It is not a tap-tempo control — despite sitting where a toe switch usually goes.
 
+### Snapshots
+
+`A`–`D` advertise the Control Chain `OPTIONS` mode in addition to `TOGGLE` / `TRIGGER`, which is what the host requires before it will let an actuator switch Snapshots. On assignment the host pushes the list of Snapshot entries; the pedal stores the values (not the captions) and sends the selected index back when the switch is pressed.
+
+Two constraints are deliberate, both driven by the 2 KB SRAM budget:
+
+- Option labels are clipped to 8 bytes when stored. The value list still works; only long Snapshot names look shortened in the web UI. Truncation respects UTF-8 boundaries, so CJK names are cut cleanly instead of turning into mojibake.
+- The pedal keeps at most 20 pooled option entries (four switches × five entries per frame). Snapshot lists in a normal pedalboard are well inside that.
+
 ### LED behaviour
 
 - A footswitch LED is lit when its assignment value is above the midpoint of the assignment's min/max range.
@@ -193,7 +203,7 @@ Notes:
 
 ## Memory budget
 
-An ATmega328P has 2 KB of SRAM and 32 KB of flash, and a Control Chain stack is not small. Most of the constraint comes from per-actuator and per-assignment bookkeeping plus the option-list machinery, which this pedal does not need.
+An ATmega328P has 2 KB of SRAM and 32 KB of flash, and a Control Chain stack is not small. Snapshot support forces the option-list machinery to be kept, which roughly doubled the SRAM pressure versus the earlier parameter-only build.
 
 The configuration in `firmware/src/config.h` is trimmed to fit:
 
@@ -202,11 +212,28 @@ The configuration in `firmware/src/config.h` is trimmed to fit:
 #define CC_MAX_ACTUATORS        6    // A B C D T + EXP
 #define CC_MAX_ACTUATORGROUPS   1
 #define CC_MAX_ASSIGNMENTS      1    // one assignment per actuator
-#define CC_MAX_OPTIONS_ITEMS    0    // disabled — no enumerated lists
-#define CC_UPDATES_FIFO_SIZE    8
+#define CC_MAX_OPTIONS_ITEMS    20   // 4 switches × 5 pooled option entries
+#define CC_OPTIONS_LIST_FRAME_SIZE 5
+#define CC_UPDATES_FIFO_SIZE    4
 #define MAX_PAGES               1
-#define CC_STRING_NOT_SUPPORTED      // strings ignored, saves RAM and flash
+#define CC_STRING_NOT_SUPPORTED           // no protocol string storage
+#define CC_ASSIGNMENT_STRINGS_NOT_STORED  // assignment captions/units parsed, discarded
+#define OPTION_LABEL_TEXT_SIZE  8         // wire label fully consumed, 8 bytes kept
 ```
+
+Measured with `arduino-cli compile --fqbn arduino:avr:nano:cpu=atmega328`:
+
+| Build | Flash | SRAM (globals) | Free for stack |
+|---|---|---|---|
+| v0.1.0 — parameters only, no Snapshots | 11510 B (37%) | 1654 B (80%) | 394 B |
+| v0.2.0 before RAM work | 13292 B (43%) | 1822 B (88%) | 226 B |
+| v0.2.0 final | 13238 B (43%) | 1698 B (82%) | 350 B |
+
+The RAM work between the last two rows is what makes Snapshots usable rather than technically-compiling:
+
+- Option labels are stored as 8 bytes instead of 12 (`option_label_t`), cutting the 20-entry pool by 80 bytes. `msg.c` still consumes the full wire label and backs off to a UTF-8 character boundary before copying.
+- `CC_UPDATES_FIFO_SIZE` cut from 8 to 4 — 4 queued updates is far more than a 5-switch pedal generates within one poll cycle, and it saves 40 bytes.
+- The per-switch `switchHostMin` / `switchHostMax` pair collapsed into a single cached midpoint: the LED only needs `value > midpoint`, so 40 bytes of floats went away.
 
 There is **also a spare I2C header on the PCB for an OLED display, and it is not used**. Enabling `Wire` + `U8g2` alongside the protocol stack does not fit comfortably in the remaining RAM on a 328P, so the display was dropped. The header stays on the board for anyone running a beefier MCU.
 
@@ -217,7 +244,7 @@ There is **also a spare I2C header on the PCB for an OLED display, and it is not
 - Control Chain protocol **v0.7**, device URI `Nica Controller`.
 - Framing: sync byte → address → command → 16-bit data size → payload → CRC8.
 - Commands handled: chain sync, device descriptor request/ack, handshake, control page request, device control, assignment, unassignment, set value, enumeration update.
-- Firmware version macros live in `firmware/src/config.h` (`0.1.0` at time of writing).
+- Firmware version macros live in `firmware/src/config.h` (`0.2.0`).
 - Serial is opened at **115200** in the sketch. Note that `CC_BAUD_RATE` in `control_chain.h` declares 500000 and is not actually applied — check this against your Dwarf before assuming the declared value.
 
 The protocol implementation is derived from [Kiwooky/cc-stompbox](https://github.com/Kiwooky/cc-stompbox), extended here for five switches, an expression input and host-side LED sync.
@@ -228,7 +255,7 @@ The protocol implementation is derived from [Kiwooky/cc-stompbox](https://github
 
 **The enclosure STL does not match the current PCB.** The footswitch spacing was miscalculated in the original PCB layout and later corrected on the board, but the 3D model was never updated. `hardware/enclosure/enclosure.stl` therefore still reflects the old spacing and will not line up perfectly with the Gerbers in this repo. Rework either the STL or the board before printing; treat the two as a starting point, not a matched pair.
 
-**The firmware is of no real use with Snapshots.** Switching between Snapshots on the Dwarf does not produce useful behaviour with the current code, so this pedal is effectively for live parameter assignments only. This may be addressed in a future firmware update — no timeline promised.
+**Snapshot option labels are clipped to 8 bytes.** The value list works and switching Snapshots behaves correctly, but long Snapshot names show up shortened in the MOD web UI. The limit exists purely to keep the option pool inside the Nano's 2 KB SRAM; see [Memory budget](#memory-budget).
 
 **PCB switch spacing is uneven.** A dimensioning mistake during PCB layout means the five footswitches are not evenly spaced. It works and feels fine underfoot, but the board is not visually symmetric.
 

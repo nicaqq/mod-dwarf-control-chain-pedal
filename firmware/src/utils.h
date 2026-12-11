@@ -55,8 +55,17 @@ typedef struct version_t {
     uint8_t major, minor, micro;
 } version_t;
 
+// Longest retained option label, in bytes (wire protocol labels may be longer;
+// the full string is still consumed, only the stored copy is shortened).
+#define OPTION_LABEL_TEXT_SIZE  8
+
+typedef struct option_label_t {
+    uint8_t size;
+    char text[OPTION_LABEL_TEXT_SIZE + 1];  // 8 visible bytes + NUL, UTF-8 safe truncation.
+} option_label_t;
+
 typedef struct option_t {
-    str16_t label;
+    option_label_t label;
     float value;
 } option_t;
 

@@ -23,7 +23,7 @@
 
 #define I_AM_ALIVE_PERIOD   50      // in sync cycles
 
-#define RX_BUFFER_SIZE      (64 + (CC_MAX_OPTIONS_ITEMS * 20)) * CC_MAX_ACTUATORS
+#define RX_BUFFER_SIZE      (64 + (CC_OPTIONS_LIST_FRAME_SIZE * 20))
 
 /* NOTE TX buffer needs to be able to contain the entire device descriptor
  * The entire buffer consists of:
