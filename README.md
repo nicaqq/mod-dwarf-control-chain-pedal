@@ -9,7 +9,7 @@ AIGC:
     ReservedCode2: SRiUese/rMg11GUzl1hCnfZzv9UkOd9UkEK5Fry1kJ2ipawXf2KCVJBXcZ7Nvzgop4EWW2zE15vm29jzKOKAiTnsyHATrSo/2CEOqXQwHp4SXA1xhOksfIkt4nwwtruaHjXAQEbZJz18T5Dml89AUwBiv3qFTZlhnGGgCquW+VWX2bzDhyRGJQXBIy4=
 ---
 
-# Nica Controller — DIY Control Chain Footswitch for MOD Dwarf
+# DIY Control Chain Footswitch for MOD Dwarf
 
 A DIY expression footswitch / control pedal for the [MOD Dwarf](https://mod.audio/dwarf/), built around an **Arduino Nano (ATmega328P)** and speaking the **MOD Control Chain** protocol over RS-485.
 
