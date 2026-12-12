@@ -279,10 +279,8 @@ Commercial use is fine. If you sell a revised board, share the design changes ba
 ## Acknowledgements
 
 - [Kiwooky/cc-stompbox](https://github.com/Kiwooky/cc-stompbox) — the Control Chain slave implementation this firmware builds on.
-- The MOD Devices forum, and *Whythisreason* in particular, for the practical warning about Nano RAM limits with a display attached — which is exactly why there is no screen on this build.
+- The MOD Devices forum, and *Whythisreason* in particular
 - Everyone in the MOD community documenting Control Chain hardware so the rest of us could copy it.
 
 ---
 
-*Built for fun, in a cheap-parts country. If you build one, open an issue and show me.*
-*（内容由AI生成，仅供参考）*
